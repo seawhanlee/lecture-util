@@ -62,7 +62,7 @@ Codex 로그인을 포함한 Codex 자체 설정은 먼저 완료되어 있어�
 다운로드한 파일이 있는 폴더에서 설치합니다. 아래 버전은 예시이므로 실제 파일명으로 바꾸세요.
 
 ```bash
-uv tool install --python 3.12 ./lecture_util-0.3.6-py3-none-any.whl
+uv tool install --python 3.12 ./lecture_util-0.8.1-py3-none-any.whl
 lecture-util doctor
 lecture-util onboard
 lecture-util
@@ -81,8 +81,10 @@ uv tool update-shell
 새 버전으로 업데이트할 때는 새 wheel을 내려받아 다시 설치합니다.
 
 ```bash
-uv tool install --force --python 3.12 ./lecture_util-0.3.6-py3-none-any.whl
+uv tool install --force --python 3.12 ./lecture_util-0.8.1-py3-none-any.whl
 ```
+
+Linux x86_64용 0.8.1부터는 wheel 설치 시 `faster-whisper`의 오디오 디코딩과 호환되는 PyAV 18.1 이상 19 미만을 설치합니다. 기존 CLI에서 전사 중 `open() got an unexpected keyword argument 'metadata_errors'`가 발생했다면 위 명령으로 업데이트하세요.
 
 설치 방식이 바뀌어도 기존 설정·캐시·Vault·영상 보관소 경로를 사용합니다. CLI를 제거하려면 다음을 실행합니다. 저장한 설정과 강의 파일은 별도로 관리합니다.
 

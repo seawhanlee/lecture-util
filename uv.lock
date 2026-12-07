@@ -556,9 +556,10 @@ wheels = [
 
 [[package]]
 name = "lecture-util"
-version = "0.8.0"
+version = "0.8.1"
 source = { editable = "." }
 dependencies = [
+    { name = "av", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
     { name = "faster-whisper", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
     { name = "huggingface-hub" },
     { name = "keyring" },
@@ -580,6 +581,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "av", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'", specifier = ">=18.1,<19" },
     { name = "faster-whisper", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'", specifier = ">=1.1" },
     { name = "huggingface-hub", specifier = ">=1.29.0" },
     { name = "keyring", specifier = ">=25.0" },
