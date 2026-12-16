@@ -153,12 +153,14 @@ def transcription_stage(
     device: str = "auto",
     compute_type: str = "auto", batch_size: int = 0, beam_size: int | None = None,
     transcription_provider: str = "local", openai_transcription_model: str = "gpt-4o-transcribe",
+    gemini_transcription_model: str = "gemini-transcribe-1",
     force: bool = False,
     progress: ProgressCallback | None = None,
 ) -> Transcript:
     from lecture_util.configuration import validate_transcription_options
     options = TranscriptionOptions(model, language, device, compute_type, batch_size, beam_size,
-                                   transcription_provider, openai_transcription_model)
+                                   transcription_provider, openai_transcription_model,
+                                   gemini_transcription_model)
     validate_transcription_options(options)
     if not force and paths.transcript_json.is_file():
         from lecture_util.transcription import load_transcript
@@ -181,24 +183,30 @@ def transcription_stage(
         )
         return transcript
     started = monotonic()
+    remote_provider = transcription_provider in {"openai", "gemini"}
+    target_device = transcription_provider if remote_provider else device
     report(
         progress,
         "transcription",
         "start",
-        f"Transcribing with {options.selected_model} on {transcription_provider if transcription_provider == 'openai' else device} (this may take several minutes)",
+        f"Transcribing with {options.selected_model} on {target_device} (this may take several minutes)",
     )
     state.start_stage(
         "transcription",
         input_sha256=source_digest,
-        options=options.to_dict(), backend_platform=("openai" if transcription_provider == "openai" else backend_platform()),
+        options=options.to_dict(),
+        backend_platform=(transcription_provider if remote_provider else backend_platform()),
         requested_model=options.selected_model,
         requested_language=language,
-        requested_device="openai" if transcription_provider == "openai" else device,
+        requested_device=target_device,
     )
     try:
         if transcription_provider == "openai":
             from lecture_util.api_transcription import transcribe_openai
             transcript = transcribe_openai(paths.audio, options, force=force, progress=progress)
+        elif transcription_provider == "gemini":
+            from lecture_util.gemini_transcription import transcribe_gemini
+            transcript = transcribe_gemini(paths.audio, options, force=force, progress=progress)
         else:
             transcript = transcribe_audio(paths.audio, model=model, language=language, device=device,
                                           compute_type=compute_type, batch_size=batch_size,
@@ -263,6 +271,7 @@ def prepare_lecture(
     device: str = "auto",
     compute_type: str = "auto", batch_size: int = 0, beam_size: int | None = None,
     transcription_provider: str = "local", openai_transcription_model: str = "gpt-4o-transcribe",
+    gemini_transcription_model: str = "gemini-transcribe-1",
     force: bool = False,
     progress: ProgressCallback | None = None,
 ) -> tuple[LecturePaths, RunState, Transcript]:
@@ -280,7 +289,8 @@ def prepare_lecture(
         tags=tags,
     )
     options = TranscriptionOptions(model, language, device, compute_type, batch_size, beam_size,
-                                   transcription_provider, openai_transcription_model)
+                                   transcription_provider, openai_transcription_model,
+                                   gemini_transcription_model)
     preflight_preparation(paths, state, options, force=force)
     if source.kind == "hls":
         download_stage(paths, state, force=force, progress=progress)
@@ -293,6 +303,7 @@ def prepare_lecture(
         device=device,
         compute_type=compute_type, batch_size=batch_size, beam_size=beam_size,
         transcription_provider=transcription_provider, openai_transcription_model=openai_transcription_model,
+        gemini_transcription_model=gemini_transcription_model,
         force=force,
         progress=progress,
     )
@@ -317,6 +328,7 @@ def run_lecture(
     device: str = "auto",
     compute_type: str = "auto", batch_size: int = 0, beam_size: int | None = None,
     transcription_provider: str = "local", openai_transcription_model: str = "gpt-4o-transcribe",
+    gemini_transcription_model: str = "gemini-transcribe-1",
     prompt: str = DEFAULT_PROMPT,
     force: bool = False,
     progress: ProgressCallback | None = None,
@@ -327,7 +339,8 @@ def run_lecture(
     preview = LecturePaths(output_dir / f"lecture-{lecture_id(source.cache_key)}", video_path=video_path)
     preview_state = RunState(preview, read_only=True)
     options = TranscriptionOptions(model, language, device, compute_type, batch_size, beam_size,
-                                   transcription_provider, openai_transcription_model)
+                                   transcription_provider, openai_transcription_model,
+                                   gemini_transcription_model)
     prepared = cached_preparation(preview, preview_state, options, force=force)[2]
     if summarizer.name == "codex" and (not prepared or not summary_cached(
             preview, preview_state, summarizer, prompt, materials_files=materials_files)):
@@ -348,6 +361,7 @@ def run_lecture(
         device=device,
         compute_type=compute_type, batch_size=batch_size, beam_size=beam_size,
         transcription_provider=transcription_provider, openai_transcription_model=openai_transcription_model,
+        gemini_transcription_model=gemini_transcription_model,
         force=force,
         progress=progress,
     )
@@ -372,10 +386,15 @@ def backend_platform() -> str:
 
 def transcription_cached(paths: LecturePaths, state: RunState, options: TranscriptionOptions) -> bool:
     stage = state.data.get("stages", {}).get("transcription", {})
+    expected_platform = (
+        options.transcription_provider
+        if options.transcription_provider in {"openai", "gemini"}
+        else backend_platform()
+    )
     return bool(
         stage.get("status") == "complete"
         and stage.get("options") == options.to_dict()
-        and stage.get("backend_platform") == ("openai" if options.transcription_provider == "openai" else backend_platform())
+        and stage.get("backend_platform") == expected_platform
         and paths.audio.is_file() and paths.transcript_json.is_file()
         and stage.get("input_sha256") == state.digest(paths.audio)
     )
@@ -574,6 +593,7 @@ def _execute_run_locked(
                 tags=options.tags,
                 transcription_provider=options.transcription_provider,
                 openai_transcription_model=options.openai_transcription_model,
+                gemini_transcription_model=options.gemini_transcription_model,
                 model=options.whisper_model,
                 language=options.language,
                 device=options.device,

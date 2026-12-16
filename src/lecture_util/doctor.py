@@ -33,6 +33,15 @@ def run_checks() -> list[Check]:
             preflight_openai()
             checks.append(Check("OpenAI transcription", True, f"{config.openai_transcription_model}; key available (no API request made)"))
             return checks
+        if config is not None and config.transcription_provider == "gemini":
+            from lecture_util.gemini_transcription import preflight_gemini
+            try:
+                preflight_gemini()
+            except LectureUtilError as error:
+                checks.append(Check("Gemini transcription", False, str(error)))
+            else:
+                checks.append(Check("Gemini transcription", True, f"{config.gemini_transcription_model}; key available (no API request made)"))
+            return checks
     except LectureUtilError as error:
         checks.append(Check("Transcription configuration", False, str(error)))
         return checks
