@@ -206,6 +206,10 @@ def preflight_transcription(options: TranscriptionOptions) -> str:
         from lecture_util.api_transcription import preflight_openai
         preflight_openai()
         return "openai"
+    if options.transcription_provider == "gemini":
+        from lecture_util.gemini_transcription import preflight_gemini
+        preflight_gemini()
+        return "gemini"
     device = detect_device(options.device)
     validate_transcription_options(replace(options, device=device))
     if device == "mlx":

@@ -100,6 +100,7 @@ class RunOptions:
     video_only: bool = False
     transcription_provider: str = "local"
     openai_transcription_model: str = "gpt-4o-transcribe"
+    gemini_transcription_model: str = "gemini-transcribe-1"
     materials_dirs: list[str] = field(default_factory=list)
     no_materials: bool = False
     materials_files: list[dict[str, Any]] | None = None
@@ -129,16 +130,25 @@ class TranscriptionOptions:
 
     transcription_provider: str = "local"
     openai_transcription_model: str = "gpt-4o-transcribe"
+    gemini_transcription_model: str = "gemini-transcribe-1"
 
     @property
     def selected_model(self) -> str:
-        return self.openai_transcription_model if self.transcription_provider == "openai" else self.model
+        if self.transcription_provider == "gemini":
+            return self.gemini_transcription_model
+        if self.transcription_provider == "openai":
+            return self.openai_transcription_model
+        return self.model
 
     def to_dict(self) -> dict[str, Any]:
         if self.transcription_provider == "openai":
             return {"provider": "openai", "model": self.openai_transcription_model,
                     "language": self.language, "chunk_version": 1}
+        if self.transcription_provider == "gemini":
+            return {"provider": "gemini", "model": self.gemini_transcription_model,
+                    "language": self.language, "chunk_version": 1}
         data = asdict(self)
         data.pop("transcription_provider")
         data.pop("openai_transcription_model")
+        data.pop("gemini_transcription_model")
         return data
