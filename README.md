@@ -1,10 +1,11 @@
 # lecture-util
 
-공개 `.m3u8` 강의를 다운로드하거나 로컬 영상·녹음 파일을 불러와 로컬 Whisper 또는 OpenAI API로 전사한 뒤, 전사문과 학습 노트를 개인 Obsidian Vault에 발행하는 도구입니다.
+공개 `.m3u8` 강의를 다운로드하거나 로컬 영상·녹음 파일을 불러와 로컬 Whisper, OpenAI API 또는 Gemini API로 전사한 뒤, 전사문과 학습 노트를 개인 Obsidian Vault에 발행하는 도구입니다.
 
 - `yt-dlp`로 HLS 영상을 MP4로 다운로드
 - `ffmpeg`로 16 kHz mono WAV 추출
 - OpenAI API 전사: GPT 전사 모델 또는 자막용 `whisper-1` 선택
+- Gemini API 전사: Google AI Studio의 `gemini-transcribe-1`로 단어 단위 타임스탬프와 SRT 자막 생성
 - 로컬 전사: Apple Silicon에서는 `mlx-whisper`, NVIDIA Linux에서는 `faster-whisper` 사용
 - 로그인된 Codex CLI로 전사문과 PDF 강의자료를 함께 읽어 정리
 - 과목별 `Lecture` 또는 `Lectures` 폴더에 Obsidian Markdown 발행
@@ -62,7 +63,7 @@ Codex 로그인을 포함한 Codex 자체 설정은 먼저 완료되어 있어�
 다운로드한 파일이 있는 폴더에서 설치합니다. 아래 버전은 예시이므로 실제 파일명으로 바꾸세요.
 
 ```bash
-uv tool install --python 3.12 ./lecture_util-0.8.1-py3-none-any.whl
+uv tool install --python 3.12 ./lecture_util-0.9.0-py3-none-any.whl
 lecture-util doctor
 lecture-util onboard
 lecture-util
@@ -81,7 +82,7 @@ uv tool update-shell
 새 버전으로 업데이트할 때는 새 wheel을 내려받아 다시 설치합니다.
 
 ```bash
-uv tool install --force --python 3.12 ./lecture_util-0.8.1-py3-none-any.whl
+uv tool install --force --python 3.12 ./lecture_util-0.9.0-py3-none-any.whl
 ```
 
 Linux x86_64용 0.8.1부터는 wheel 설치 시 `faster-whisper`의 오디오 디코딩과 호환되는 PyAV 18.1 이상 19 미만을 설치합니다. 기존 CLI에서 전사 중 `open() got an unexpected keyword argument 'metadata_errors'`가 발생했다면 위 명령으로 업데이트하세요.
@@ -117,14 +118,15 @@ uv run lecture-util doctor
 
 로컬 전사의 자동 장치 선택은 Apple Silicon의 MLX 또는 Linux x86_64의 NVIDIA GPU를 기대합니다. GPU를 사용할 수 없는 환경에서 CPU 전사를 의도한다면 `--device cpu`를 명시하거나 TUI의 장치를 `CPU`로 선택하세요.
 
-OpenAI API 전사는 GPU나 로컬 Whisper 모델을 실행하지 않습니다. `uv sync`는 기존 플랫폼별 로컬 전사 의존성도 설치합니다. API 키를 설정 화면에 저장하려면 macOS Keychain 또는 Linux의 실행 중인 Secret Service가 필요합니다. 보안 저장소가 없는 서버에서는 `OPENAI_API_KEY` 환경변수를 사용할 수 있습니다. `doctor`는 저장된 플랫폼에 맞춰 SDK·키 또는 로컬 전사 환경을 점검하며, 실제 API 요청은 보내지 않습니다.
+OpenAI API 및 Gemini API 전사는 GPU나 로컬 Whisper 모델을 실행하지 않습니다. `uv sync`는 기존 플랫폼별 로컬 전사 의존성도 설치합니다. API 키를 설정 화면에 저장하려면 macOS Keychain 또는 Linux의 실행 중인 Secret Service가 필요합니다. 보안 저장소가 없는 서버에서는 `OPENAI_API_KEY`, `GEMINI_API_KEY`(또는 `GOOGLE_API_KEY`) 환경변수를 사용할 수 있습니다. `doctor`는 저장된 플랫폼에 맞춰 SDK·키 또는 로컬 전사 환경을 점검하며, 실제 API 요청은 보내지 않습니다.
 
 ### WSL
 
-WSL에서도 Linux 설치 절차를 사용합니다. Secret Service가 없는 환경에서도 로컬 전사와 수동 과목 선택은 API 키 없이 사용할 수 있습니다. OpenAI API 전사를 사용할 때는 WSL 셸에서 키를 환경변수로 설정하세요.
+WSL에서도 Linux 설치 절차를 사용합니다. Secret Service가 없는 환경에서도 로컬 전사와 수동 과목 선택은 API 키 없이 사용할 수 있습니다. OpenAI API 또는 Gemini API 전사를 사용할 때는 WSL 셸에서 키를 환경변수로 설정하세요.
 
 ```bash
 export OPENAI_API_KEY="your-openai-api-key"  # OpenAI API 전사 사용 시
+export GEMINI_API_KEY="your-gemini-api-key"  # Gemini API 전사 사용 시 (GOOGLE_API_KEY도 인식)
 uv run lecture-util doctor
 ```
 
@@ -140,9 +142,11 @@ uv run lecture-util doctor
 | Obsidian Vault path | `~/Documents/학부연구생` | 강의 노트를 발행할 Vault 루트 |
 | Video storage path | `~/Videos/lecture-util` | 과목과 주차별 MP4 영상을 보관할 루트 |
 | Semester start date | 가장 최근의 8월 31일 | 강의 주차 계산 기준일 |
-| Transcription platform | `local` | 로컬 Whisper 또는 `openai` API 전사 |
+| Transcription platform | `local` | 로컬 Whisper, `openai` API 또는 `gemini` API 전사 |
 | OpenAI transcription model | `gpt-4o-transcribe` | OpenAI 선택 시 사용할 전사 모델 |
 | OpenAI API key | 빈 값 | 설정 화면에서 입력하여 OS 보안 저장소에 보관 |
+| Gemini transcription model | `gemini-transcribe-1` | Gemini 선택 시 사용할 전사 모델 |
+| Gemini API key | 빈 값 | 설정 화면에서 입력하여 OS 보안 저장소에 보관 |
 | Transcription device | `auto` | `auto`, `mlx`, `cuda`, `cpu` 중 선택 |
 | Whisper model | `large-v3` | 기본 Whisper 모델 이름 또는 경로 |
 | Lecture language | `auto` | 자동 감지 또는 `ko`, `en` 같은 언어 코드 |
@@ -221,7 +225,8 @@ uv run lecture-util
 | Semester start date | 온보딩 설정값 | 주차 계산의 기준일이며 `YYYY-MM-DD` 형식으로 변경 가능 |
 | Tags | 없음 | 쉼표로 구분하며 캐시의 `run.json`에만 기록 |
 | Force every stage | 꺼짐 | 다운로드부터 요약까지 캐시 단계를 모두 다시 실행 |
-| Transcription device | 온보딩 설정값 | `auto`, `mlx`, `cuda`, `cpu` 중 직접 선택 가능 |
+| Transcription platform | 온보딩 설정값 | `Local Whisper`, `OpenAI API`, `Gemini API` 중 선택 |
+| Transcription device | 온보딩 설정값 | `auto`, `mlx`, `cuda`, `cpu` 중 직접 선택 가능 (로컬 전사) |
 | Whisper model | 온보딩 설정값 | Whisper 모델 이름 또는 지원되는 모델 경로 |
 | Lecture language | 온보딩 설정값 | 자동 감지 또는 `ko`, `en` 같은 언어 코드 |
 | Compute type | 온보딩 설정값 (`auto`) | faster-whisper의 정밀도. CUDA는 FP16, CPU는 INT8이 기본 |
@@ -296,7 +301,7 @@ uv run lecture-util run URL \
 
 ### 전사 옵션 지정
 
-플랫폼은 첫 온보딩과 `config`에서 `Local Whisper` 또는 `OpenAI API`로 선택합니다. 기존 설정에 플랫폼 항목이 없으면 로컬 전사를 유지합니다. 강의 폼에서도 해당 실행의 플랫폼·API 모델을 변경할 수 있습니다. 로컬의 모델·장치·튜닝 설정은 API 설정과 별도로 보존됩니다.
+플랫폼은 첫 온보딩과 `config`에서 `Local Whisper`, `OpenAI API` 또는 `Gemini API`로 선택합니다. 기존 설정에 플랫폼 항목이 없으면 로컬 전사를 유지합니다. 강의 폼에서도 해당 실행의 플랫폼·API 모델을 변경할 수 있습니다. 로컬의 모델·장치·튜닝 설정은 API 설정과 별도로 보존됩니다.
 
 #### OpenAI API 전사
 
@@ -319,9 +324,32 @@ uv run lecture-util run './lecture.m4a' \
   --openai-transcription-model gpt-4o-transcribe --language ko
 ```
 
-`--transcription-provider`와 `--openai-transcription-model`은 `run`과 단독 `transcribe`에서 모두 지원하며, 명시하면 해당 실행의 저장값만 덮어씁니다. API 모드에서 `--whisper-model`, `--device`, `--compute-type`, `--batch-size`, `--beam-size`를 명시하면 오류로 안내합니다. 로컬 모드에서 API 모델을 명시하는 것도 오류입니다. API 사용 중에도 요약은 기존 Codex CLI를 사용합니다.
+`--transcription-provider`와 `--openai-transcription-model`은 `run`과 단독 `transcribe`에서 모두 지원하며, 명시하면 해당 실행의 저장값만 덮어씁니다. API 모드에서 `--whisper-model`, `--device`, `--compute-type`, `--batch-size`, `--beam-size`를 명시하면 오류로 안내합니다. 다른 플랫폼을 선택한 상태에서 `--openai-transcription-model`을 명시하는 것도 오류입니다. API 사용 중에도 요약은 기존 Codex CLI를 사용합니다.
 
 추출된 16 kHz mono WAV는 최대 3분씩 순서대로 전송합니다. 분할 경계 직전 10초 안에 무음이 있으면 그 지점을 사용하며 각 파일의 25MB 제한을 검사합니다. API 응답에 감지 언어가 없으면 `auto` 실행의 결과 언어는 `unknown`으로 기록합니다. 다른 모델이나 로컬 추론으로 자동 전환하지 않습니다.
+
+#### Gemini API 전사
+
+1. `uv run lecture-util config`에서 `Gemini API`와 모델(`gemini-transcribe-1`)을 선택합니다.
+2. Google AI Studio API 키를 마스킹 입력창에 입력하고 저장합니다. 키는 macOS Keychain 또는 Linux Secret Service(`service="lecture-util"`, `account="gemini-api-key"`)에 보관되며 설정 JSON·실행 요청·로그에는 포함되지 않습니다. WSL 등 보안 저장소가 없는 환경에서는 `GEMINI_API_KEY`(또는 `GOOGLE_API_KEY`) 환경변수를 설정하고 키 입력창을 비워 둡니다.
+3. 다음 실행부터 저장된 플랫폼·모델을 사용합니다. 강의 오디오가 Google AI Studio(`https://generativelanguage.googleapis.com/v1beta/interactions`, `store: false`)로 전송되며 API 이용료는 별도 과금됩니다.
+
+기존 키는 화면에 재표시하지 않으며, 빈 입력 유지·교체·삭제 체크박스·보안 저장소 오류 처리 규칙은 OpenAI API 키와 동일합니다. 키 조회 우선순위는 `GEMINI_API_KEY` → `GOOGLE_API_KEY` → OS 보안 저장소 순이며, 저장된 키를 삭제해도 환경변수는 유지됩니다.
+
+| 모델 | 출력 |
+| --- | --- |
+| `gemini-transcribe-1` (Gemini 기본값) | 단어 단위 타임스탬프를 자막 구간으로 묶은 전사 본문·SRT, 학습 노트 |
+
+```bash
+uv run lecture-util run './lecture.m4a' \
+  --course '공기역학특론' --date 2026-09-14 --title '압축성 유동' \
+  --transcription-provider gemini \
+  --gemini-transcription-model gemini-transcribe-1 --language ko
+```
+
+`--transcription-provider gemini`와 `--gemini-transcription-model`은 `run`과 단독 `transcribe`에서 모두 지원하며, 명시하면 해당 실행의 저장값만 덮어씁니다. Gemini 모드에서 로컬 옵션(`--whisper-model`, `--device`, `--compute-type`, `--batch-size`, `--beam-size`)이나 `--openai-transcription-model`을 명시하면 오류로 안내하며, 다른 플랫폼에서 `--gemini-transcription-model`을 지정하는 것도 오류입니다. Gemini API 사용 중에도 요약은 기존 Codex CLI를 사용합니다.
+
+추출된 16 kHz mono WAV는 최대 5분(300초)씩 순서대로 전송합니다. 분할 경계 직전 10초 안에 무음이 있으면 그 지점을 사용하며, 요청별 20 MB 인라인 크기 제한을 검사합니다. 응답의 단어 단위 타임스탬프는 휴지·문장 끝·길이 기준으로 묶어 `transcript.md`와 `transcript.srt` 자막으로 생성합니다. API 응답에 감지 언어가 없으면 `auto` 실행의 결과 언어는 `unknown`으로 기록하며, 다른 모델이나 로컬 추론으로 자동 전환하지 않습니다.
 
 #### 로컬 Whisper 전사
 
@@ -526,7 +554,7 @@ Codex가 생성한 요약...
 
 ### Vault의 전사 노트
 
-같은 주차 폴더에 `YYYY-MM-DD 제목 전사.md`를 만듭니다. `lecture-transcript` frontmatter와 본문의 원본 URL, 요약 노트 링크가 포함됩니다. 로컬 Whisper와 `whisper-1` 결과에는 구간별 타임스탬프도 포함되며 GPT API 모델 결과에는 본문만 표시합니다. 생성되는 두 노트의 Properties에는 `source_url`과 `transcript`를 추가하지 않습니다.
+같은 주차 폴더에 `YYYY-MM-DD 제목 전사.md`를 만듭니다. `lecture-transcript` frontmatter와 본문의 원본 URL, 요약 노트 링크가 포함됩니다. 로컬 Whisper, OpenAI `whisper-1` 및 Gemini `gemini-transcribe-1` 결과에는 구간별 타임스탬프도 포함되며 GPT API 모델 결과에는 본문만 표시합니다. 생성되는 두 노트의 Properties에는 `source_url`과 `transcript`를 추가하지 않습니다.
 
 ```markdown
 # 2026-09-04 압축성 유동 전사
@@ -568,6 +596,7 @@ MP4 영상은 온보딩에서 설정한 경로 아래에 과목, 학기 주차�
 ├── transcript.md
 ├── transcript.srt        # 시간 정보가 있는 모델만 생성
 ├── openai-chunks/        # OpenAI 조각별 응답과 재개 지문
+├── gemini-chunks/        # Gemini 조각별 응답과 재개 지문
 ├── summary.md
 ├── material-index.json       # 전체 페이지 분석의 실행별 목록
 ├── material-selection.json   # 이번 강의의 관련 페이지
@@ -576,7 +605,7 @@ MP4 영상은 온보딩에서 설정한 경로 아래에 과목, 학기 주차�
 └── publication.json
 ```
 
-`run.json`에는 원본 URL, 과목, 날짜, 제목, 영상 및 Vault 발행 경로, 태그, 입력·출력 지문과 각 단계의 상태가 기록됩니다. `request.json`은 재개에 필요한 입력과 프롬프트 본문을 보관하고, `publication.json`은 게시할 두 노트의 내용·지문·상태를 보관합니다. `openai-chunks/`도 전사 본문을 포함하는 비공개 중간 산출물입니다. 자료 분석과 관련 페이지 기록도 문서 내용을 포함하는 비공개 산출물입니다. 이 파일들은 캐시에만 저장되며 저장소에 커밋하지 않습니다. 캐시와 영상은 자동 삭제하지 않으며, `lecture-util cache` 명령으로 언제든지 확인 및 정리할 수 있습니다.
+`run.json`에는 원본 URL, 과목, 날짜, 제목, 영상 및 Vault 발행 경로, 태그, 입력·출력 지문과 각 단계의 상태가 기록됩니다. `request.json`은 재개에 필요한 입력과 프롬프트 본문을 보관하고, `publication.json`은 게시할 두 노트의 내용·지문·상태를 보관합니다. `openai-chunks/`와 `gemini-chunks/`도 전사 본문을 포함하는 비공개 중간 산출물입니다. 자료 분석과 관련 페이지 기록도 문서 내용을 포함하는 비공개 산출물입니다. 이 파일들은 캐시에만 저장되며 저장소에 커밋하지 않습니다. 캐시와 영상은 자동 삭제하지 않으며, `lecture-util cache` 명령으로 언제든지 확인 및 정리할 수 있습니다.
 
 ### 기존 설정과 영상 옮기기
 
@@ -591,14 +620,14 @@ MP4 영상은 온보딩에서 설정한 경로 아래에 과목, 학기 주차�
 
 같은 URL을 다시 처리하면 URL 해시가 같으므로 기존 작업공간을 사용합니다.
 
-- 완료 상태뿐 아니라 입력·출력 파일 지문과 전사 옵션을 비교합니다. 로컬 전사는 모델·언어·장치·정밀도·배치·beam 또는 실행 플랫폼이 바뀌면 다시 수행합니다. OpenAI 전사는 오디오·플랫폼·API 모델·언어·분할 버전으로 캐시를 구분하며 OS·로컬 튜닝·API 키 변경은 캐시를 무효화하지 않습니다.
+- 완료 상태뿐 아니라 입력·출력 파일 지문과 전사 옵션을 비교합니다. 로컬 전사는 모델·언어·장치·정밀도·배치·beam 또는 실행 플랫폼이 바뀌면 다시 수행합니다. OpenAI 및 Gemini 전사는 오디오·플랫폼·API 모델·언어·분할 버전으로 캐시를 구분하며 OS·로컬 튜닝·API 키 변경은 캐시를 무효화하지 않습니다.
 - 상위 단계를 시작할 때 하위 완료 상태를 무효화합니다. 따라서 `download --force` 이후 일반 `transcribe`도 새 오디오를 처리합니다.
 - 유효한 JSON 전사가 있고 Markdown/SRT만 없으면 모델이 지원하는 누락 파일을 복원합니다. GPT API 결과는 SRT가 없어도 완료된 전사이며, 이 모델로 재전사하면 이전 SRT는 제거합니다. 기존 Markdown 편집 내용은 보존되며, 요약 캐시는 편집된 내용을 기준으로 판단합니다.
 - 손상된 상태와 전사 JSON은 오류로 보고합니다. `run.json`은 정상 백업에서 복구하고, 전사는 `transcribe --force`로 재생성할 수 있습니다.
 - 같은 URL의 동시 실행은 작업공간 잠금으로 차단합니다. 게시에는 기존 파일을 교체하지 않는 배타적 생성과 강의 폴더 잠금을 사용합니다.
 - 노트 한 개만 게시된 뒤 실패하면, 게시 기록과 기존 파일의 내용이 일치하는 경우에만 나머지를 복구합니다. 사용자가 수정했거나 이미 게시가 완료된 노트는 덮어쓰지 않습니다.
 
-OpenAI 조각별 응답은 완료할 때마다 저장합니다. 중간에 실패하거나 취소하면 `resume` 또는 같은 단독 `transcribe` 명령으로 완료한 조각을 재사용합니다. `--force`는 현재 전사 조건의 조각 캐시도 초기화합니다. 손상된 조각 캐시는 `transcribe --force`로 다시 생성하세요. 연결·시간초과·일시적인 서버 오류는 최초 요청 후 최대 두 번 재시도하며 인증·할당량 오류는 안내 후 중단합니다. 재개 시 플랫폼·모델은 기록된 요청을 따르고 키는 현재 환경변수 또는 보안 저장소에서 읽습니다. 완료된 전사 캐시 재사용과 video-only 다운로드에는 키가 필요하지 않습니다.
+OpenAI와 Gemini의 조각별 응답은 완료할 때마다 저장합니다. 중간에 실패하거나 취소하면 `resume` 또는 같은 단독 `transcribe` 명령으로 완료한 조각을 재사용합니다. `--force`는 현재 전사 조건의 조각 캐시도 초기화합니다. 손상된 조각 캐시는 `transcribe --force`로 다시 생성하세요. 연결·시간초과·일시적인 서버 오류는 최초 요청 후 최대 두 번 재시도하며 인증·할당량 오류는 안내 후 중단합니다. 재개 시 플랫폼·모델은 기록된 요청을 따르고 키는 현재 환경변수 또는 보안 저장소에서 읽습니다. 완료된 전사 캐시 재사용과 video-only 다운로드에는 키가 필요하지 않습니다.
 
 캐시를 재사용한 단계는 진행 화면에서 `↻`로 표시됩니다.
 
@@ -650,7 +679,7 @@ uv run lecture-util history
 
 실행 중(잠금 상태)인 작업공간은 삭제나 재개가 차단되며, `request.json`이 없는 단독 다운로드 캐시는 재개·재사용이 비활성화됩니다.
 
-전사 진행 화면에는 모델 준비와 추론 상태를 표시합니다. faster-whisper는 처리 위치 기반의 추정 진행률과 오디오 시간/실행 시간 배속을 보여줍니다. 무음을 건너뛸 수 있으므로 정확한 남은 시간 예측은 아닙니다. MLX는 공개 API가 제공하지 않는 구간별 진행률을 표시하지 않습니다. OpenAI는 현재 전송 조각과 완료한 오디오 구간의 진행률을 표시합니다.
+전사 진행 화면에는 모델 준비와 추론 상태를 표시합니다. faster-whisper는 처리 위치 기반의 추정 진행률과 오디오 시간/실행 시간 배속을 보여줍니다. 무음을 건너뛸 수 있으므로 정확한 남은 시간 예측은 아닙니다. MLX는 공개 API가 제공하지 않는 구간별 진행률을 표시하지 않습니다. OpenAI와 Gemini는 현재 전송 조각과 완료한 오디오 구간의 진행률을 표시합니다.
 
 ## 단계별 명령
 
@@ -689,11 +718,14 @@ uv run lecture-util transcribe LECTURE_DIR \
   --device cuda
 ```
 
-`LECTURE_DIR/audio.wav`를 읽어 `transcript.json`, `transcript.md`를 만듭니다. 로컬 Whisper와 OpenAI `whisper-1`은 `transcript.srt`도 생성합니다. 저장된 API 설정을 사용하거나 다음처럼 직접 선택할 수 있습니다.
+`LECTURE_DIR/audio.wav`를 읽어 `transcript.json`, `transcript.md`를 만듭니다. 로컬 Whisper, OpenAI `whisper-1`, Gemini `gemini-transcribe-1`은 `transcript.srt`도 생성합니다. 저장된 API 설정을 사용하거나 다음처럼 직접 선택할 수 있습니다.
 
 ```bash
 uv run lecture-util transcribe LECTURE_DIR \
   --transcription-provider openai --openai-transcription-model whisper-1
+
+uv run lecture-util transcribe LECTURE_DIR \
+  --transcription-provider gemini --gemini-transcription-model gemini-transcribe-1
 ```
 
 ### 기존 전사문 요약

@@ -341,7 +341,8 @@ class TranscriptionSettings(Vertical):
 
     DEFAULT_CSS = """
     TranscriptionSettings { height: auto; }
-    #local-transcription, #api-transcription, #api-credentials { height: auto; }
+    #local-transcription, #api-transcription, #api-credentials,
+    #gemini-transcription, #gemini-api-credentials { height: auto; }
     """
 
     def __init__(self, initial: AppConfig | RunOptions, *, credentials: bool = False) -> None:
@@ -349,11 +350,12 @@ class TranscriptionSettings(Vertical):
         self.initial = initial
         self.edit_credentials = credentials
         self._status_loaded = False
+        self._gemini_status_loaded = False
 
     def compose(self) -> ComposeResult:
-        from lecture_util.configuration import OPENAI_TRANSCRIPTION_MODELS
+        from lecture_util.configuration import GEMINI_TRANSCRIPTION_MODELS, OPENAI_TRANSCRIPTION_MODELS
         yield Label("Transcription platform", classes="field-label")
-        yield Select([("Local Whisper", "local"), ("OpenAI API", "openai")],
+        yield Select([("Local Whisper", "local"), ("OpenAI API", "openai"), ("Gemini API", "gemini")],
                      value=self.initial.transcription_provider, allow_blank=False,
                      id="transcription-provider")
         with Vertical(id="local-transcription"):
@@ -379,6 +381,22 @@ class TranscriptionSettings(Vertical):
                     yield Checkbox("Delete stored OpenAI API key on save", id="delete-api-key")
             else:
                 yield Label("Manage the API key with lecture-util config.", markup=False)
+        with Vertical(id="gemini-transcription"):
+            yield Label("Gemini transcription model", classes="field-label")
+            yield Select([(model, model) for model in GEMINI_TRANSCRIPTION_MODELS],
+                         value=self.initial.gemini_transcription_model, allow_blank=False,
+                         id="gemini-transcription-model")
+            yield Label("Word-level timestamps and SRT subtitles (Google AI Studio).",
+                        id="gemini-transcription-output", markup=False)
+            yield Label("Audio is sent to Google AI Studio. API usage is billed separately.", markup=False)
+            if self.edit_credentials:
+                with Vertical(id="gemini-api-credentials"):
+                    yield Label("", id="gemini-api-key-status", markup=False)
+                    yield Label("Gemini API key (blank: keep stored key)", classes="field-label")
+                    yield Input(password=True, id="gemini-api-key")
+                    yield Checkbox("Delete stored Gemini API key on save", id="delete-gemini-api-key")
+            else:
+                yield Label("Manage the API key with lecture-util config.", markup=False)
         yield Label("Lecture language", classes="field-label")
         yield Input(value=self.initial.language, id="language")
 
@@ -386,28 +404,34 @@ class TranscriptionSettings(Vertical):
         self.update_platform()
 
     def on_select_changed(self, event: Select.Changed) -> None:
-        if event.select.id in {"transcription-provider", "openai-transcription-model"}:
+        if event.select.id in {"transcription-provider", "openai-transcription-model", "gemini-transcription-model"}:
             self.update_platform()
 
     def update_platform(self) -> None:
-        api = self.query_one("#transcription-provider", Select).value == "openai"
-        self.query_one("#local-transcription").display = not api
-        self.query_one("#api-transcription").display = api
+        provider = str(self.query_one("#transcription-provider", Select).value)
+        self.query_one("#local-transcription").display = provider == "local"
+        self.query_one("#api-transcription").display = provider == "openai"
+        self.query_one("#gemini-transcription").display = provider == "gemini"
         model = self.query_one("#openai-transcription-model", Select).value
         self.query_one("#transcription-output", Label).update(
             "Segment timestamps and SRT subtitles." if model == "whisper-1"
             else "Transcript text and notes; no timestamps or SRT subtitles."
         )
-        if api and self.edit_credentials and not self._status_loaded:
+        if provider == "openai" and self.edit_credentials and not self._status_loaded:
             from lecture_util.credentials import credential_status
             self.query_one("#api-key-status", Label).update(credential_status())
             self._status_loaded = True
+        if provider == "gemini" and self.edit_credentials and not self._gemini_status_loaded:
+            from lecture_util.credentials import credential_status
+            self.query_one("#gemini-api-key-status", Label).update(credential_status("gemini"))
+            self._gemini_status_loaded = True
 
     def values(self) -> dict[str, Any]:
         from lecture_util.configuration import validate_transcription_options
         from lecture_util.models import TranscriptionOptions
         provider = str(self.query_one("#transcription-provider", Select).value)
         model = str(self.query_one("#openai-transcription-model", Select).value)
+        gemini_model = str(self.query_one("#gemini-transcription-model", Select).value)
         whisper = self.query_one("#whisper-model", Input).value.strip()
         language = self.query_one("#language", Input).value.strip()
         device = str(self.query_one("#device", Select).value)
@@ -418,18 +442,22 @@ class TranscriptionSettings(Vertical):
                 raise
             tuning = dict(compute_type=self.initial.compute_type, batch_size=self.initial.batch_size,
                           beam_size=self.initial.beam_size)
-        if provider == "openai":
+        if provider != "local":
             whisper = whisper or self.initial.whisper_model
         validate_transcription_options(TranscriptionOptions(
             whisper, language, device, **tuning,
             transcription_provider=provider, openai_transcription_model=model,
+            gemini_transcription_model=gemini_model,
         ))
         return dict(whisper_model=whisper, language=language, device=device, **tuning,
-                    transcription_provider=provider, openai_transcription_model=model)
+                    transcription_provider=provider, openai_transcription_model=model,
+                    gemini_transcription_model=gemini_model)
 
     def preview(self) -> str:
-        api = self.query_one("#transcription-provider", Select).value == "openai"
-        if api:
+        provider = str(self.query_one("#transcription-provider", Select).value)
+        if provider == "gemini":
+            return f"Gemini · {self.query_one('#gemini-transcription-model', Select).value}"
+        if provider == "openai":
             return f"OpenAI · {self.query_one('#openai-transcription-model', Select).value}"
         return f"{self.query_one('#device', Select).value} · {self.query_one('#whisper-model', Input).value}"
 
@@ -437,10 +465,19 @@ class TranscriptionSettings(Vertical):
         if not self.edit_credentials:
             return
         from lecture_util.credentials import save_api_key
-        delete = self.query_one("#delete-api-key", Checkbox).value
-        value = self.query_one("#openai-api-key", Input).value
-        if delete and value.strip():
+        openai_delete = self.query_one("#delete-api-key", Checkbox).value
+        openai_value = self.query_one("#openai-api-key", Input).value
+        if openai_delete and openai_value.strip():
             self.app.error_field = "openai-api-key"
             raise LectureUtilError("Choose either a replacement API key or deletion.")
-        self.app.error_field = "openai-api-key"
-        save_api_key(value, delete=delete)
+        gemini_delete = self.query_one("#delete-gemini-api-key", Checkbox).value
+        gemini_value = self.query_one("#gemini-api-key", Input).value
+        if gemini_delete and gemini_value.strip():
+            self.app.error_field = "gemini-api-key"
+            raise LectureUtilError("Choose either a replacement API key or deletion.")
+        if openai_delete or openai_value.strip():
+            self.app.error_field = "openai-api-key"
+            save_api_key(openai_value, delete=openai_delete)
+        if gemini_delete or gemini_value.strip():
+            self.app.error_field = "gemini-api-key"
+            save_api_key(gemini_value, delete=gemini_delete, provider="gemini")

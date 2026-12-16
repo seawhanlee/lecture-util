@@ -122,6 +122,12 @@ def prompt_lecture(url: str, config: AppConfig, console: Console) -> RunOptions 
                 else:
                     materials_dirs.append(resolved)
             discover_materials(registered + materials_dirs)
+    if config.transcription_provider == "gemini":
+        transcription_model = config.gemini_transcription_model
+    elif config.transcription_provider == "openai":
+        transcription_model = config.openai_transcription_model
+    else:
+        transcription_model = config.whisper_model
     preview = Table(title="Lecture settings", show_header=False)
     for label, value in (
         ("Source", source.location),
@@ -132,7 +138,7 @@ def prompt_lecture(url: str, config: AppConfig, console: Console) -> RunOptions 
         ("Note", str(paths.summary) if paths else "(Auto-determined on publish)"),
         ("Video" if source.kind == "hls" else "Original media",
          str(video) if (source.kind == "hls" and video) else (source.location if source.kind != "hls" else "(Auto-determined on publish)")),
-        ("Transcription", f"{config.transcription_provider} · {config.openai_transcription_model if config.transcription_provider == 'openai' else config.whisper_model} · {config.language}"),
+        ("Transcription", f"{config.transcription_provider} · {transcription_model} · {config.language}"),
         ("Codex model", config.llm_model or "Codex default"),
         ("Thinking effort", config.reasoning_effort or "Codex default"),
     ):
@@ -147,6 +153,7 @@ def prompt_lecture(url: str, config: AppConfig, console: Console) -> RunOptions 
         reasoning_effort=config.reasoning_effort, tags=None,
         transcription_provider=config.transcription_provider,
         openai_transcription_model=config.openai_transcription_model,
+        gemini_transcription_model=config.gemini_transcription_model,
         whisper_model=config.whisper_model, language=config.language,
         compute_type=config.compute_type, batch_size=config.batch_size, beam_size=config.beam_size,
         device=config.device, prompt=DEFAULT_PROMPT, force=False,

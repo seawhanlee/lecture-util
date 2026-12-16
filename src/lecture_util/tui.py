@@ -310,7 +310,7 @@ class LectureSetupApp(FormApp[RunOptions | HistoryAction]):
                 executor, preflight_run, options, self.vault_root, self.config.video_root,
             )
         except Exception as error:
-            self.error_field = ("transcription-provider" if options.transcription_provider == "openai" else "device")
+            self.error_field = ("transcription-provider" if options.transcription_provider != "local" else "device")
             self.show_error(error if isinstance(error, LectureUtilError) else LectureUtilError(str(error)))
         else:
             self.call_later(self.exit, options)
@@ -330,6 +330,7 @@ class LectureSetupApp(FormApp[RunOptions | HistoryAction]):
             self.query_one(f"#{field}", Input).value = value or ""
         self.query_one("#transcription-provider", Select).value = options.transcription_provider
         self.query_one("#openai-transcription-model", Select).value = options.openai_transcription_model
+        self.query_one("#gemini-transcription-model", Select).value = options.gemini_transcription_model
         self.query_one("#course", Select).value = options.course if options.course else self.courses[0].name
         self.query_one("#device", Select).value = options.device
         self.query_one("#compute-type", Select).value = options.compute_type

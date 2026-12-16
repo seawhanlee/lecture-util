@@ -123,3 +123,23 @@ def test_rich_material_directory_errors_allow_correction(setup, tmp_path):
     assert "does not exist" in result.output
     assert execute.call_args.args[0].materials_dirs == [str(directory)]
     assert not execute.call_args.args[0].no_materials
+
+
+def test_url_shortcut_displays_and_propagates_gemini_provider(setup, monkeypatch):
+    from dataclasses import replace
+
+    config, execute = setup
+    gemini_config = replace(
+        config,
+        transcription_provider="gemini",
+        gemini_transcription_model="gemini-transcribe-1",
+        language="ko",
+    )
+    monkeypatch.setattr("lecture_util.cli.load_config", lambda: gemini_config)
+    result = CliRunner().invoke(app, [URL], input="\n1\n1\n\nGemini Lecture\ny\n\ny\n")
+    assert result.exit_code == 0, result.output
+    assert "gemini · gemini-transcribe-1 · ko" in result.output
+    selected = execute.call_args.args[0]
+    assert selected.transcription_provider == "gemini"
+    assert selected.gemini_transcription_model == "gemini-transcribe-1"
+
